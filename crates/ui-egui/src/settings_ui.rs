@@ -2067,6 +2067,10 @@ mod tests {
     /// Other agents get no switch.
     #[test]
     fn hermes_acp_switch_is_shown_off_by_default_and_saves() {
+        use egui_kittest::{
+            Harness,
+            kittest::{NodeT, Queryable},
+        };
         let mut app = demo::app(demo::engine(craft_anything_engine::Mode::Experienced, true));
         let agent = |name: &str, model: &str| BackendConfig {
             name: name.into(),
