@@ -2619,6 +2619,12 @@ Gaps found while using the app for real projects.
       so on Make only the builder could be picked. It sets the app's one extractor and says so
       (choosing one per project would need the run to take it from the project; not in this change)
       — claimed: jgt87, branch feature/r2.9-make-extracted-by — PR #1290
+- [x] A role save made while the session was busy started from the settings file and saved away
+      what only the session held (#2556): an AI hub edit (`AiHub::config_to_change`) now waits
+      for the session, as its save does - claimed: ilijachrchev, branch test/2556-role-save-race
+- [ ] An AI hub edit reads the config and saves it under two separate session guards, so two edits
+      running at once (a role save beside a model change) can still save over each other: read,
+      change and save under one guard
 - [x] On Windows the build check said "npm.cmd isn't installed or isn't on your PATH" although a
       terminal found npm (#2178): programs are looked up in a PATH whose `%VAR%` entries are
       expanded (`which::expand_vars`), and in Node.js's own install folder after it

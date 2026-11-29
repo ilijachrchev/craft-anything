@@ -721,6 +721,36 @@ fn a_failed_save_changes_nothing() {
     assert!(h.backends().is_empty(), "the app shows only what was saved");
 }
 
+/// #2556: a change made while the session was busy started from the settings file, so whatever
+/// the session held and the file didn't was saved away (here: the backend being chosen).
+#[test]
+fn a_change_made_while_the_session_is_busy_starts_from_the_session() {
+    let (h, d) = hub();
+    let agent =
+        BackendConfig { name: "Claude Code".into(), kind: BackendKind::AgentCli, model: "claude-code".into(), base_url: None, ssh_host: None, enabled: true };
+    let mut cfg = AiConfig::default();
+    cfg.upsert(BackendEntry { config: agent, options: BackendOptions::default() });
+    // In the session only: the settings file has never been written.
+    h.engine.session().settings.ai = cfg.to_table().unwrap();
+    assert!(!d.path().join("config.toml").exists());
+    let h = Arc::new(h);
+    let (changed, busy) = {
+        let session = h.engine.session();
+        let worker = Arc::clone(&h);
+        let change = std::thread::spawn(move || worker.set_role(Role::Builder, Some("Claude Code")));
+        // Long enough for the change to reach its read while the session is still held. The
+        // fixed change waits for the session; a shorter hold could only let the old code pass.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let busy = !change.is_finished();
+        drop(session);
+        (change.join().unwrap(), busy)
+    };
+    assert!(busy, "the change waited for the session");
+    changed.unwrap();
+    assert_eq!(h.chosen(Role::Builder).as_deref(), Some("Claude Code"));
+    assert_eq!(h.backends().len(), 1, "the session's backend was kept");
+}
+
 /// #261: one bad price made the whole [ai] section read as empty, and adding a backend saved
 /// that over the backends, roles and prices.
 #[test]

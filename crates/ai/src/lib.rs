@@ -678,11 +678,13 @@ impl AiHub {
 
     /// The configuration to change and save back. An [ai] section that can't be read is an error
     /// here, never the empty default, so a change can't save over it (#261).
+    ///
+    /// It waits for a busy session rather than reading the settings file: the change is saved
+    /// with [`AiHub::save_config`], which waits for the session anyway, and a change started from
+    /// the file would save whatever the file lacks out of the session too (#2556).
     fn config_to_change(&self) -> Result<AiConfig, ToolError> {
-        match self.engine.try_session() {
-            Some(s) => AiConfig::from_table(&s.settings.ai),
-            None => AiConfig::from_table(&Settings::load_from(&self.settings_path()).ai),
-        }
+        let session = self.engine.session();
+        AiConfig::from_table(&session.settings.ai)
     }
 
     /// Save the AI configuration into the settings file, then the session: a save that fails

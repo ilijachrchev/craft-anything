@@ -1009,6 +1009,11 @@ And "not found" wasn't that either: reading a link whose target is missing answe
 too, so such a config.toml was a first start and the next save put a file where the link was. A
 read's error describes the end of the path it followed, not the path: before treating "not
 found" as "nothing to lose", look at the path itself without following it (`symlink_metadata`).
+And in the AI hub's edits (#2556): a change read the settings file when the session was busy and
+the session otherwise, then saved the result over the session, so a frame holding the lock for a
+moment decided what a role save kept; a UI test's backend, set in the session only, was saved
+away in 14 of 1,000 runs under load. A read that starts a change waits for the session, as the
+save that follows does; only reads that are shown and never saved back may fall back.
 
 **A save that changed memory first.** Adding an AI in the app put it in the session's settings,
 then the file write failed (on Windows, likely a virus scan holding config.toml), so the app showed
