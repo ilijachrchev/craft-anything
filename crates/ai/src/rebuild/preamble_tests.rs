@@ -97,8 +97,7 @@ fn run_scripted(ws: &mut Workspace, turns: Vec<Result<crate::model::TurnResult, 
     kinds.register(Arc::new(Never));
     let opts = RunOptions { message: Some("Carry on with the HUD".into()), kinds, max_rounds: 1, ..RunOptions::default() };
     let _ = worker.run(ws, entry, Some(api), None, super::super::KeptHistory::default(), &opts);
-    let requests = seen.lock().unwrap().clone();
-    requests
+    seen.lock().unwrap().clone()
 }
 
 fn text(msgs: &[Msg]) -> String {

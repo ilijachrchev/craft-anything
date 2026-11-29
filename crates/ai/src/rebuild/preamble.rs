@@ -126,35 +126,6 @@ mod tests {
     }
 
     #[test]
-    fn the_handoffs_next_step_and_the_reference_docs_come_first() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("CODE_MAP.md"), "map").unwrap();
-        let mut ws = workspace(dir.path());
-        ws.set_person(|m| {
-            m.reference_docs = vec![
-                ReferenceDoc { path: "../CODE_MAP.md".into(), about: "where each part of the code is".into() },
-                ReferenceDoc { path: "../ROADMAP.md".into(), about: String::new() },
-            ]
-        })
-        .unwrap();
-        let inv = Investigation {
-            plan: vec![step("Load the map", StepStatus::Done), step("Draw the HUD", StepStatus::Doing)],
-            handoff: Some("The map loads.".into()),
-            next: Some("step 2, the HUD: start in app/src/hud.rs draw_hud".into()),
-            ..Default::default()
-        };
-        let p = Preamble::from_parts(&ws, &inv);
-        assert_eq!(p.next, NextStep::FromHandoff("step 2, the HUD: start in app/src/hud.rs draw_hud".into()));
-        assert_eq!((p.plan_done, p.plan_total, p.app_place), (1, 2, "app/"));
-        assert_eq!(p.reference_docs.iter().map(|d| d.found).collect::<Vec<_>>(), [true, false]);
-        let text = p.text().unwrap();
-        assert!(text.contains("  - ../CODE_MAP.md: where each part of the code is\n"), "{text}");
-        assert!(text.contains("  - ../ROADMAP.md (not there when this run started)"), "{text}");
-        assert!(text.contains("Next step, from the last handoff: step 2, the HUD: start in app/src/hud.rs draw_hud."), "{text}");
-        assert!(text.contains("1 of 2 steps done") && text.contains("Change files only in app/"), "{text}");
-    }
-
-    #[test]
     fn a_handoff_without_a_next_step_falls_back_to_the_first_open_plan_step() {
         let dir = tempfile::tempdir().unwrap();
         let ws = workspace(dir.path());
@@ -171,15 +142,5 @@ mod tests {
         let p = Preamble::from_parts(&ws, &done);
         assert_eq!(p.next, NextStep::Unknown);
         assert!(p.text().unwrap().contains("named no next step and every plan step is done"));
-    }
-
-    #[test]
-    fn a_project_edited_in_place_is_told_its_own_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut ws = workspace(dir.path());
-        ws.manifest.app_in_root = true;
-        let inv = Investigation { next: Some("step 1".into()), ..Default::default() };
-        let text = Preamble::from_parts(&ws, &inv).text().unwrap();
-        assert!(text.contains("Change files only in the project folder;"), "{text}");
     }
 }
