@@ -1576,6 +1576,8 @@ Owner: open · Status: in progress
       as read (`a_note_reaches_an_api_builder_between_tool_calls`)
       — claimed: justinjohn0306, branch feature/r2.2-notes-between-api-tool-calls
 - [ ] Session copies for other agents that keep sessions (ACP agents' `session/load`) (#451)
+- [ ] An ACP builder's session is kept with where it lives, and the project page shows it (#2280)
+      — claimed: ilijachrchev, branch bugfix/2280-opencode-acp-session
 - [x] Hermes Agent's native Windows install (`%LOCALAPPDATA%\hermes\bin`) is searched, so an app
       started before the install, or by a launcher, finds it (#116)
 - [x] `mcp_servers: null` (or `~`) in a Hermes `config.yaml` takes our entry like an empty table,
