@@ -146,3 +146,9 @@ the engine store
 a standard install folder
 an unpacked copy
 Ghidra {version}: {path}, from {source}.
+Builder's conversation
+{agent} session {id}
+Session {id}
+Opened in {folder}
+{agent} can't continue this conversation, so the next request starts a new one from the project.
+The builder
