@@ -7,7 +7,6 @@ use craft_anything_engine::workspace::{TargetRef, Workspace};
 use craft_anything_ui_egui::{CraftApp, demo};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const ROW: &str = "Start a new builder conversation";
@@ -25,7 +24,7 @@ fn a_project_page_starts_a_new_builder_conversation() {
     session.settings.mode = craft_anything_engine::Mode::Beginner;
     session.settings.first_run_done = true;
     session.settings.language = "en".into();
-    let engine = Arc::new(Engine::shared(session, craft_anything_ai::rebuild::tools::specs()));
+    let engine = Engine::shared(session, craft_anything_ai::rebuild::tools::specs());
     let mut h = Harness::builder().with_size(egui::vec2(1280.0, 820.0)).with_max_steps(32).build_eframe(move |cc| {
         CraftApp::setup_context(&cc.egui_ctx);
         demo::app(engine)
@@ -33,10 +32,10 @@ fn a_project_page_starts_a_new_builder_conversation() {
     h.run_steps(2);
     h.state_mut().open_workspace(ws.clone());
     h.run_steps(4);
-    assert!(h.query_by_label(ASKED).is_none(), "nothing asked yet");
+    assert!(h.query_all_by_label(ASKED).next().is_none(), "nothing asked yet");
     h.get_by_label(ROW).click();
     let until = Instant::now() + Duration::from_secs(30);
-    while h.query_by_label(ASKED).is_none() || h.query_by_label(ROW).is_some() {
+    while h.query_all_by_label(ASKED).next().is_none() || h.query_by_label(ROW).is_some() {
         assert!(Instant::now() < until, "the page never said the next turn starts fresh");
         h.step();
         std::thread::sleep(Duration::from_millis(20));
