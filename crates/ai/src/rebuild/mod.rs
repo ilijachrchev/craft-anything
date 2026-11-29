@@ -1142,9 +1142,10 @@ impl Worker {
                 ws.manifest.awaiting_check = false;
                 let language_files = stacks::language_files(&ws.app_dir());
                 let reply = self.builder_turn(ws, agent.as_mut(), &prompt, deep, fresh.take(), &mut fingerprints);
-                // The new conversation the person asked for has had its turn: later runs continue
-                // it. A failed turn leaves the request, so the next run starts fresh again.
-                if reply.is_ok() && std::mem::take(&mut fresh_asked) {
+                // The new conversation the person asked for has had its turn, or has started (a
+                // paused or failed turn whose agent saved its new session): later runs continue
+                // it. A turn that failed before anything started leaves the request for the next.
+                if (reply.is_ok() || agent.session_id().is_some()) && std::mem::take(&mut fresh_asked) {
                     self.fresh_conversation_started(ws, agent.as_ref());
                 }
                 // Kept even when the turn failed: the conversation is still worth carrying.
