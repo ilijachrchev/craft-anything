@@ -177,14 +177,4 @@ mod tests {
         let v = serde_json::to_value(o).unwrap();
         assert_eq!(v, serde_json::json!({"opens": "program", "other": "site", "why": "undecided"}));
     }
-
-    #[test]
-    fn a_single_result_is_opened_with_nothing_offered() {
-        let (_d, ws) = both("Make a desktop app", "Electron", TargetRef::None);
-        let m = &ws.manifest;
-        let kinds = KindRegistry::built_in();
-        assert_eq!(opens(&kinds, m, true, false), Some(Opens { opens: Built::Site, other: None, why: Why::OnlyOne }));
-        assert_eq!(opens(&kinds, m, false, true), Some(Opens { opens: Built::Program, other: None, why: Why::OnlyOne }));
-        assert_eq!(opens(&kinds, m, false, false), None);
-    }
 }

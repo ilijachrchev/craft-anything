@@ -1320,7 +1320,7 @@ fn side(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace) {
         outcome_button(app, ui, ws, theme::ControlSize::Medium, true);
         if !o.decided() {
             ui.add_space(theme::space::XS);
-            ui.add(egui::Label::new(RichText::new(tr(UNDECIDED_NOTE)).color(t.text_dim).size(theme::SMALL)).wrap());
+            ui.add(egui::Label::new(RichText::new(undecided_note()).color(t.text_dim).size(theme::SMALL)).wrap());
         }
     }
     ui.add_space(theme::space::LG);
@@ -1406,16 +1406,18 @@ fn open_built(app: &mut CraftApp, ctx: &egui::Context, ws: &Workspace, b: Built)
     }
 }
 
-/// When a build has both results, what each button says.
-fn both_words(b: Built) -> (&'static str, &'static str, &'static str) {
+/// The icon for one of the results.
+fn built_icon(b: Built) -> &'static str {
     match b {
-        Built::Program => ("Open the desktop app", "Open the desktop app instead", "app-window"),
-        Built::Site => ("Open the web page", "Open the web page instead", "external-link"),
+        Built::Program => "app-window",
+        Built::Site => "external-link",
     }
 }
 
 /// Said beside the button when nothing the project records chose between its two results.
-pub const UNDECIDED_NOTE: &str = "This build made a desktop app and a web page, and your request doesn't say which you meant, so this opens the desktop app.";
+pub fn undecided_note() -> String {
+    tr("This build made a desktop app and a web page, and your request doesn't say which you meant, so this opens the desktop app.")
+}
 
 /// The words for what was made, from its kind, so a game never gets website examples.
 fn outcome_words(kinds: &KindRegistry, ws: &Workspace) -> KindWords {
@@ -1428,25 +1430,36 @@ fn outcome_words(kinds: &KindRegistry, ws: &Workspace) -> KindWords {
 fn outcome_button(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace, size: theme::ControlSize, wide: bool) {
     let Some(o) = outcome(app, ws) else { return };
     let w = outcome_words(&app.kinds, ws);
-    let (label, icon) = match o.other {
-        Some(_) => {
-            let (label, _, icon) = both_words(o.opens);
-            (label, icon)
-        }
-        None => (w.button, w.icon),
-    };
+    let both = o.other.is_some();
+    let program = o.opens == Built::Program;
+    let icon = if both { built_icon(o.opens) } else { w.icon };
     let ctx = ui.ctx().clone();
-    let button = widgets::Button::new(widgets::ButtonKind::Primary, label).icon(Some(icon)).size(size);
+    let button = widgets::Button::new(
+        widgets::ButtonKind::Primary,
+        if !both {
+            w.button
+        } else if program {
+            "Open the desktop app"
+        } else {
+            "Open the web page"
+        },
+    )
+    .icon(Some(icon))
+    .size(size);
     let mut resp = ui.add(if wide { button.wide() } else { button });
     if !o.decided() {
-        resp = resp.on_hover_text(tr(UNDECIDED_NOTE));
+        resp = resp.on_hover_text(undecided_note());
     }
     if resp.clicked() {
         open_built(app, &ctx, ws, o.opens);
     }
     if let Some(other) = o.other {
-        let (_, instead, icon) = both_words(other);
-        let button = widgets::Button::new(widgets::ButtonKind::Ghost, instead).icon(Some(icon)).size(size);
+        let button = widgets::Button::new(
+            widgets::ButtonKind::Ghost,
+            if other == Built::Program { "Open the desktop app instead" } else { "Open the web page instead" },
+        )
+        .icon(Some(built_icon(other)))
+        .size(size);
         if ui.add(if wide { button.wide() } else { button }).clicked() {
             open_built(app, &ctx, ws, other);
         }
@@ -1661,7 +1674,7 @@ fn feed(app: &mut CraftApp, ui: &mut Ui, ws: &Workspace, waiting: &[Note]) {
                     ui.label(theme::heading(tr(w.ready), theme::CARD));
                     ui.label(RichText::new(tr("Try it out, then ask below for any changes.")).color(t.text_dim));
                     if !o.decided() {
-                        ui.add(egui::Label::new(RichText::new(tr(UNDECIDED_NOTE)).color(t.text_dim).size(theme::SMALL)).wrap());
+                        ui.add(egui::Label::new(RichText::new(undecided_note()).color(t.text_dim).size(theme::SMALL)).wrap());
                     }
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| outcome_button(app, ui, ws, theme::ControlSize::Large, false));
