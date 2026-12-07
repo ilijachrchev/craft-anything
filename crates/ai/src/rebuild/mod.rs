@@ -47,6 +47,7 @@ pub mod kinds;
 mod locate;
 mod long_step;
 pub mod notes;
+pub mod opens;
 mod output;
 pub mod project;
 pub mod question;

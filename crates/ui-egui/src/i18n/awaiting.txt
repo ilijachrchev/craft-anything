@@ -180,3 +180,8 @@ no reply {n} s
 {backend}: HTTP 429. Craft Anything will send the request again.
 {backend}: Craft Anything will send the request again.
 {backend}: new HTTP 429 refusal of the request sent at {time}
+Open the desktop app
+Open the web page
+Open the desktop app instead
+Open the web page instead
+This build made a desktop app and a web page, and your request doesn't say which you meant, so this opens the desktop app.
