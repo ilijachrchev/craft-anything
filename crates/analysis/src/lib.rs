@@ -14,4 +14,5 @@ pub mod native;
 pub mod standin;
 pub mod ui_explore;
 pub mod web_har;
+pub mod web_openapi;
 pub mod web_scripts;
