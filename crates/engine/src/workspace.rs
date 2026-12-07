@@ -85,11 +85,11 @@ pub const GHIDRA_STOPPED: &str = "ghidra-stopped";
 pub const GHIDRA_STOP_LOCK: &str = "ghidra-stop.lock";
 
 /// The current `craft.json` format version. Bumping it means appending a step to [`MANIFEST_STEPS`].
-pub const MANIFEST_VERSION: u32 = 7;
+pub const MANIFEST_VERSION: u32 = 8;
 
 /// The steps that bring an older `craft.json` forward; step `i` goes from version `i` to `i + 1`.
 const MANIFEST_STEPS: &[versioned::Step<Value>] =
-    &[manifest_v0_to_v1, manifest_v1_to_v2, manifest_v2_to_v3, manifest_v3_to_v4, manifest_v4_to_v5, manifest_v5_to_v6, manifest_v6_to_v7];
+    &[manifest_v0_to_v1, manifest_v1_to_v2, manifest_v2_to_v3, manifest_v3_to_v4, manifest_v4_to_v5, manifest_v5_to_v6, manifest_v6_to_v7, manifest_v7_to_v8];
 const _: () = assert!(MANIFEST_STEPS.len() == MANIFEST_VERSION as usize, "one step per craft.json version");
 
 /// Version 0 (no `version` field) has the same shape as version 1; only the number is new.
@@ -144,6 +144,13 @@ fn manifest_v5_to_v6(doc: &mut Value) -> Result<(), String> {
 /// Version 7 keeps the person's latest website-language choice. Earlier preview builds also
 /// wrote the optional field at version 6; migration keeps those values unchanged.
 fn manifest_v6_to_v7(doc: &mut Value) -> Result<(), String> {
+    if doc.is_object() { Ok(()) } else { Err("the manifest isn't a JSON object".into()) }
+}
+
+/// Version 8 adds the stage of the build method the next run works on (`build_stage`, #2186), none
+/// by default: the whole method, as before. The number is new so an older build, which would drop
+/// the person's stage when it saves, opens such a project read-only instead.
+fn manifest_v7_to_v8(doc: &mut Value) -> Result<(), String> {
     if doc.is_object() { Ok(()) } else { Err("the manifest isn't a JSON object".into()) }
 }
 
@@ -456,6 +463,13 @@ impl BuildStage {
     }
 }
 
+/// A recorded stage, or none when it names one this build doesn't know (a newer build's), so the
+/// project still opens and the run falls back to the whole method.
+fn known_stage<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<BuildStage>, D::Error> {
+    let v = Option::<Value>::deserialize(d)?;
+    Ok(v.and_then(|v| serde_json::from_value(v).ok()))
+}
+
 /// A workspace's manifest (`craft.json`): what the person asked for, the target, status and history.
 /// Its schema is published in `docs/schemas/craft.schema.json` (`cargo xtask schemas`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -470,6 +484,12 @@ pub struct Manifest {
     /// None predates this record or means no language was explicitly requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub website_language: Option<WebsiteLanguage>,
+    /// The stage of the build method the next build run without a saved session works on (#2186).
+    /// The person sets it; nothing moves it on by itself. None, or a stage this build doesn't
+    /// know: the whole method, as before stages were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "known_stage")]
+    #[schemars(with = "Option<BuildStage>")]
+    pub build_stage: Option<BuildStage>,
     pub target: TargetRef,
     /// The stack chosen for the build ("React + TypeScript (Vite)", "Rust + Bevy"…).
     #[serde(default)]
@@ -571,6 +591,7 @@ impl Manifest {
             name: name.trim().to_string(),
             request: request.trim().to_string(),
             website_language: None,
+            build_stage: None,
             target,
             stack: String::new(),
             status: Status::New,
@@ -620,6 +641,7 @@ impl Manifest {
         self.approvals.clone_from(&other.approvals);
         self.name.clone_from(&other.name);
         self.website_language.clone_from(&other.website_language);
+        self.build_stage = other.build_stage;
     }
 }
 
@@ -1059,7 +1081,8 @@ impl Workspace {
         copy.save()?;
         let (budget, generate, builder, allowed, questions, approvals) =
             (m.asset_budget_usd, m.generate_assets, m.builder.clone(), m.allowed_actions.clone(), m.questions, m.approvals.clone());
-        let language = Workspace::open(&self.root)?.manifest.website_language;
+        let disk = Workspace::open(&self.root)?.manifest;
+        let (language, stage) = (disk.website_language, disk.build_stage);
         copy.set_person(|c| {
             c.asset_budget_usd = budget;
             c.generate_assets = generate;
@@ -1068,6 +1091,7 @@ impl Workspace {
             c.questions = questions;
             c.approvals = approvals;
             c.website_language = language;
+            c.build_stage = stage;
         })?;
         Ok(copy)
     }
@@ -3053,6 +3077,24 @@ mod tests {
             assert_eq!(copy.manifest.website_language, language);
             assert_eq!(Workspace::open(&copy.root).unwrap().manifest.website_language, language, "the copy persists the current choice");
         }
+    }
+
+    #[test]
+    fn a_runs_save_keeps_the_build_stage_the_person_set_meanwhile() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = Workspace::create(d.path(), "Site", "x", TargetRef::None).unwrap();
+        let mut person = Workspace::open(&ws.root).unwrap();
+        person.set_person(|m| m.build_stage = Some(BuildStage::Compile)).unwrap();
+        ws.save().unwrap();
+        assert_eq!(Workspace::open(&ws.root).unwrap().manifest.build_stage, Some(BuildStage::Compile));
+    }
+
+    #[test]
+    fn a_build_stage_this_build_does_not_know_reads_as_none() {
+        let doc = br#"{"version":8,"name":"x","request":"x","target":{"kind":"none"},"created_ms":1,"updated_ms":1,"build_stage":"deploy"}"#;
+        assert_eq!(read_manifest(doc).unwrap().build_stage, None);
+        let doc = br#"{"version":8,"name":"x","request":"x","target":{"kind":"none"},"created_ms":1,"updated_ms":1,"build_stage":"code"}"#;
+        assert_eq!(read_manifest(doc).unwrap().build_stage, Some(BuildStage::Code));
     }
 
     #[test]

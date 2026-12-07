@@ -177,9 +177,17 @@ pub(super) fn brief(kind: &dyn TargetKind, cx: &BriefCx, extra: Option<&str>) ->
 /// steps, rules and notes as [`brief`], with only `stage`'s part of the method. A stage that
 /// doesn't study the original (Code, Compile, Test) isn't told what was captured of it or the
 /// kind's study sections (a game's decompiling notes), only the kind's current settings.
-#[cfg_attr(not(test), expect(dead_code, reason = "a build run picks it once the project records its stage"))]
 pub(super) fn stage_brief(kind: &dyn TargetKind, cx: &BriefCx, stage: BuildStage, extra: Option<&str>) -> String {
     assemble(kind, cx, Some(stage), extra)
+}
+
+/// The brief a build run starts from when it has no session to carry on: the whole method for the
+/// first build, or when the project records no stage; otherwise only the recorded stage's part.
+pub(super) fn run_brief(kind: &dyn TargetKind, cx: &BriefCx, first: bool, extra: Option<&str>) -> String {
+    match cx.ws.manifest.build_stage.filter(|_| !first) {
+        Some(stage) => stage_brief(kind, cx, stage, extra),
+        None => brief(kind, cx, extra),
+    }
 }
 
 /// [`brief`] with the whole method (`stage` none) or [`stage_brief`] with one stage's part.
