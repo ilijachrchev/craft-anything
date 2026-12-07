@@ -2312,21 +2312,29 @@ mod picking_up_a_build {
         try_with(b, ws, RunOptions::default())
     }
 
-    fn try_with(b: &Bench, ws: &Workspace, mut opts: RunOptions) -> (bool, Vec<feed::FeedItem>) {
+    fn try_with(b: &Bench, ws: &Workspace, opts: RunOptions) -> (bool, Vec<feed::FeedItem>) {
+        let (ok, _) = try_checking(b, ws, opts);
+        (ok, feed::load(&Workspace::open(&ws.root).unwrap()))
+    }
+
+    /// As [`try_with`], with the check results the run sent as they happened (the live feed's).
+    fn try_checking(b: &Bench, ws: &Workspace, mut opts: RunOptions) -> (bool, Vec<CheckResult>) {
         opts.kinds.register(Arc::new(FlakyKind));
         opts.backend = Some("Stand-in".into());
         let run = RebuildRun::start(&b.hub, Workspace::open(&ws.root).unwrap(), opts).unwrap();
         let began = Instant::now();
         let mut ok = None;
+        let mut checked = Vec::new();
         while ok.is_none() {
             assert!(began.elapsed() < Duration::from_secs(30), "the run never finished");
             match run.rx.recv_timeout(Duration::from_secs(30)) {
                 Ok(RunEvent::Finished { ok: o, .. }) => ok = Some(o),
+                Ok(RunEvent::Checked(c)) => checked.push(c),
                 Ok(_) => {}
                 Err(e) => panic!("the run went away: {e}"),
             }
         }
-        (ok.unwrap(), feed::load(&Workspace::open(&ws.root).unwrap()))
+        (ok.unwrap(), checked)
     }
 
     fn prompts_given(b: &Bench) -> usize {
@@ -2538,24 +2546,22 @@ mod picking_up_a_build {
         let b = bench();
         let mut ws = worked_on(&b);
         std::fs::write(ws.root.join("two-checks"), "").unwrap();
-        let checked = |feed: &[feed::FeedItem]| -> Vec<(u32, u32, String)> {
-            feed.iter().filter_map(|i| if let feed::FeedItem::Check(c) = i { Some((c.round, c.number, c.check.clone())) } else { None }).collect()
-        };
+        let numbered = |checked: &[CheckResult]| checked.iter().map(|c| (c.round, c.number, c.check.clone())).collect::<Vec<_>>();
         ws.manifest.awaiting_check = true;
         ws.save().unwrap();
-        let (ok, feed) = try_it(&b, &ws);
-        assert!(ok, "{feed:?}");
-        assert_eq!(checked(&feed), [(1, 1, "flaky".into()), (1, 2, "second".into())], "two checks in round 1, numbered apart");
+        let (ok, checked) = try_checking(&b, &ws, RunOptions::default());
+        assert!(ok, "{checked:?}");
+        assert_eq!(numbered(&checked), [(1, 1, "flaky".into()), (1, 2, "second".into())], "two checks in round 1, numbered apart");
         // "Try again" is another run: its round's checks carry on from the ones already recorded.
         let mut ws = Workspace::open(&ws.root).unwrap();
         ws.manifest.awaiting_check = true;
         ws.save().unwrap();
-        let (ok, feed) = try_it(&b, &ws);
-        assert!(ok, "{feed:?}");
-        let numbers: Vec<(u32, u32)> = checked(&feed).into_iter().map(|(round, number, _)| (round, number)).collect();
-        assert_eq!(numbers, [(1, 1), (1, 2), (2, 3), (2, 4)], "the retry's round continues the numbering");
-        let saved = Workspace::open(&ws.root).unwrap();
-        assert_eq!(saved.manifest.checks.iter().map(|c| c.number).collect::<Vec<_>>(), [1, 2, 3, 4], "craft.json keeps the same numbers");
+        let (ok, checked) = try_checking(&b, &ws, RunOptions::default());
+        assert!(ok, "{checked:?}");
+        assert_eq!(numbered(&checked), [(2, 3, "flaky".into()), (2, 4, "second".into())], "the retry's round continues the numbering");
+        let feed = feed::load(&Workspace::open(&ws.root).unwrap());
+        let cards: Vec<u32> = feed.iter().filter_map(|i| if let feed::FeedItem::Check(c) = i { Some(c.number) } else { None }).collect();
+        assert_eq!(cards, [1, 2, 3, 4], "the saved feed keeps every card's number");
     }
 
     #[test]
