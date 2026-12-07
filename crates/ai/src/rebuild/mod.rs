@@ -1219,7 +1219,12 @@ impl Worker {
             // A pause the last check didn't notice, or took for a failure: the round doesn't count,
             // and the build still awaits its check (#2430).
             self.stop.check()?;
-            ws.manifest.checks.extend(checks.iter().cloned());
+            // Each result is numbered by its place among the build's checks, carrying on from the
+            // checks earlier runs recorded, so every card in the feed has its own title (#2814).
+            let first = ws.manifest.checks.len();
+            ws.manifest.checks.extend(checks);
+            ws.manifest.number_checks();
+            let checks: Vec<CheckResult> = ws.manifest.checks.get(first..).unwrap_or_default().to_vec();
             ws.manifest.awaiting_check = false;
             // A round in which every check works (built and served) ends the streak; any other
             // round adds to it, across runs, until the limit stops the build.
