@@ -422,6 +422,40 @@ pub enum WebsiteLanguage {
     Requested { tag: String },
 }
 
+/// One stage of the build method (#2186), in the order a build goes through them. A later build
+/// run with no saved session to carry on is told only its stage's part of the method; the first
+/// build, and a project with no stage recorded, get the whole method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildStage {
+    /// Study the evidence and settle the open questions.
+    Investigate,
+    /// Plan the work as a checklist.
+    Map,
+    /// Write the code.
+    Code,
+    /// Make it build.
+    Compile,
+    /// Check it against the original.
+    Test,
+}
+
+impl BuildStage {
+    /// Every stage, in the order a build goes through them.
+    pub const ALL: [BuildStage; 5] = [BuildStage::Investigate, BuildStage::Map, BuildStage::Code, BuildStage::Compile, BuildStage::Test];
+
+    /// The stage's name in plain words.
+    pub fn label(self) -> &'static str {
+        match self {
+            BuildStage::Investigate => "investigate",
+            BuildStage::Map => "map",
+            BuildStage::Code => "code",
+            BuildStage::Compile => "compile",
+            BuildStage::Test => "test",
+        }
+    }
+}
+
 /// A workspace's manifest (`craft.json`): what the person asked for, the target, status and history.
 /// Its schema is published in `docs/schemas/craft.schema.json` (`cargo xtask schemas`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
