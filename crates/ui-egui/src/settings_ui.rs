@@ -221,17 +221,21 @@ fn row_with_subtitle(ui: &mut Ui, title: &str, sub: &str, add: impl FnOnce(&mut 
     // keyboard focus and cursor when moving back to the horizontal row.
     let add = |ui: &mut Ui| {
         ui.scope_builder(egui::UiBuilder::new().id(egui::Id::new(("settings-row-controls", title))), add);
+        ui.data_mut(|d| d.remove::<egui::Id>(egui::Id::new(ROW_TITLE)));
     };
     let labels = |ui: &mut Ui| {
         ui.set_width(if narrow { ui.available_width() } else { 280.0 });
         let title = RichText::new(tr(title)).font(theme::medium(theme::BODY));
-        if narrow {
-            ui.label(title);
+        let title = if narrow {
+            ui.label(title)
         } else {
             ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), widgets::control_height()), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.label(title);
-            });
-        }
+                ui.label(title)
+            })
+            .inner
+        };
+        // The row's controls are labelled by it (`row_titled`); drawn before them on every layout.
+        ui.data_mut(|d| d.insert_temp(egui::Id::new(ROW_TITLE), title.id));
         if !sub.is_empty() {
             ui.add(egui::Label::new(RichText::new(sub).color(t.text_faint).size(theme::CAPTION).line_height(Some(theme::leading(theme::CAPTION)))).wrap());
         }
@@ -251,6 +255,18 @@ fn row_with_subtitle(ui: &mut Ui, title: &str, sub: &str, add: impl FnOnce(&mut 
         });
     }
     ui.add_space(theme::space::MD);
+}
+
+/// Where a Settings row keeps its title's id while its controls are drawn.
+const ROW_TITLE: &str = "settings-row-title";
+
+/// A control in a Settings row, labelled by the row's title, which screen readers then say as its
+/// name (#2813). Outside a row it is left as it is.
+fn row_titled(resp: egui::Response) -> egui::Response {
+    match resp.ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::new(ROW_TITLE))) {
+        Some(title) => resp.labelled_by(title),
+        None => resp,
+    }
 }
 
 /// A tab's row in Settings' list.
@@ -333,7 +349,7 @@ fn general(app: &mut CraftApp, ui: &mut Ui) {
                 }
             }
         });
-        widgets::named(picker.response, "When a folder you pick has files");
+        row_titled(picker.response);
     });
     row(ui, "Theme", "", |ui| {
         // System first: it's the default, and the other two are what it picks between.
@@ -420,7 +436,7 @@ fn language(app: &mut CraftApp, ui: &mut Ui) {
                 }
             }
         });
-        widgets::named(picker.response, "Language");
+        row_titled(picker.response);
     });
 }
 
@@ -1461,13 +1477,13 @@ fn server_form_body(app: &mut CraftApp, ui: &mut Ui) {
 /// A number field; true when it changed.
 /// A number box drawn like the other controls: control height and font, and one width, so a
 /// column of them lines up.
-/// A number box named `name`, the title of the row it is in (#2813).
-fn number<T: egui::emath::Numeric>(ui: &mut Ui, name: &str, value: &mut T, range: std::ops::RangeInclusive<T>, prefix: &str, suffix: &str) -> bool {
+/// A number box, labelled by the title of the row it is in (#2813).
+fn number<T: egui::emath::Numeric>(ui: &mut Ui, value: &mut T, range: std::ops::RangeInclusive<T>, prefix: &str, suffix: &str) -> bool {
     let h = widgets::control_height();
     ui.scope(|ui| {
         ui.style_mut().text_styles.insert(egui::TextStyle::Button, theme::medium(widgets::CONTROL_TEXT));
         ui.spacing_mut().interact_size = Vec2::new(NUMBER_W, h);
-        widgets::named(ui.add(egui::DragValue::new(value).range(range).prefix(prefix).suffix(suffix)), name).changed()
+        row_titled(ui.add(egui::DragValue::new(value).range(range).prefix(prefix).suffix(suffix))).changed()
     })
     .inner
 }
@@ -1479,13 +1495,13 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
     let mut changed = false;
     let b = &mut app.settings.build;
     row(ui, "Good enough", "How alike a rebuild must look to the original before refining stops.", |ui| {
-        changed |= number(ui, "Good enough", &mut b.good_enough, 50.0..=100.0, "", " %");
+        changed |= number(ui, &mut b.good_enough, 50.0..=100.0, "", " %");
     });
     row(ui, "Refining rounds", "At most this many rounds of fixes after the first build.", |ui| {
-        changed |= number(ui, "Refining rounds", &mut b.max_rounds, 0..=20, "", "");
+        changed |= number(ui, &mut b.max_rounds, 0..=20, "", "");
     });
     row(ui, "Website pages", "Other pages of a website studied and compared besides the one you gave.", |ui| {
-        changed |= number(ui, "Website pages", &mut b.max_pages, 0..=craft_anything_ai::rebuild::kinds::website::MAX_ROUTES, "", "");
+        changed |= number(ui, &mut b.max_pages, 0..=craft_anything_ai::rebuild::kinds::website::MAX_ROUTES, "", "");
     });
     row(ui, "Match my pictures", "Apps and games: keep refining until they look this alike to your pictures. Off, the likeness is only reported.", |ui| {
         let mut on = b.picture_good_enough.is_some();
@@ -1494,7 +1510,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
             changed = true;
         }
         if let Some(v) = &mut b.picture_good_enough {
-            changed |= number(ui, "Match my pictures", v, 30.0..=100.0, "", " %");
+            changed |= number(ui, v, 30.0..=100.0, "", " %");
         }
     });
     row(
@@ -1506,7 +1522,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
         },
     );
     row(ui, "Builds at once", "How many projects may build at the same time. More wait their turn.", |ui| {
-        changed |= number(ui, "Builds at once", &mut b.parallel, 1..=8, "", "");
+        changed |= number(ui, &mut b.parallel, 1..=8, "", "");
     });
     ui.add_space(theme::space::SM);
     if let Some(bytes) = app.pinned_copy_bytes {
@@ -1521,7 +1537,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
         "Budget for a new project",
         "What a new game may spend on generated pictures and 3D models before you're asked. Each project keeps its own.",
         |ui| {
-            changed |= number(ui, "Budget for a new project", &mut a.budget_usd, 0.0..=10_000.0, "$", "");
+            changed |= number(ui, &mut a.budget_usd, 0.0..=10_000.0, "$", "");
         },
     );
     let table = craft_anything_engines::assets::Catalogue::built_in();
@@ -1542,7 +1558,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
                 }
             }
         });
-        widgets::named(picker.response, "Picture model");
+        row_titled(picker.response);
     });
     if table.image_model(app.settings.assets.image_model.as_deref()).is_ok_and(|m| m.id == craft_anything_engines::assets::comfyui::ID) {
         changed |= comfy_rows(app, ui);
