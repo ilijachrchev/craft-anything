@@ -1633,7 +1633,7 @@ Owner: open · Status: in progress
       it was opened in (`agent_session_dir`, sent to the agent absolute and in the system's own
       form) and whether the agent can load it again (`agent_session_resumes`), and the project
       page shows the agent, the session id, that folder, and says plainly when it can't continue
-      — claimed: ilijachrchev, branch bugfix/2280-opencode-acp-session
+      - claimed: ilijachrchev, branch bugfix/2280-opencode-acp-session
 - [ ] **decision**: `opencode acp` on OpenCode V2 may hand sessions to its shared background
       service as `opencode run` did (pitfalls), which would file them away from the project's
       folder; check with a real V2 whether its ACP mode needs `--standalone` (#2280)
