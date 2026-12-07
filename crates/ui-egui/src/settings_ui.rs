@@ -325,7 +325,7 @@ fn general(app: &mut CraftApp, ui: &mut Ui) {
     }
     one_control(ui, "When a folder you pick has files", "Whether they're the app to edit in place, or material the app starts from beside them.", |ui| {
         let current = crate::folders::EXISTING_CHOICES.iter().find(|(_, v)| *v == app.settings.existing_files).map_or("Ask each time", |(l, _)| *l);
-        widgets::dropdown("existing-files").selected_text(tr(current)).show_ui(ui, |ui| {
+        let picker = widgets::dropdown("existing-files").selected_text(tr(current)).show_ui(ui, |ui| {
             for (label, value) in crate::folders::EXISTING_CHOICES {
                 if widgets::menu_item(ui, app.settings.existing_files == value, tr(label)).clicked() {
                     app.settings.existing_files = value;
@@ -333,6 +333,7 @@ fn general(app: &mut CraftApp, ui: &mut Ui) {
                 }
             }
         });
+        widgets::named(picker.response, "When a folder you pick has files");
     });
     row(ui, "Theme", "", |ui| {
         // System first: it's the default, and the other two are what it picks between.
@@ -405,7 +406,7 @@ fn language(app: &mut CraftApp, ui: &mut Ui) {
     one_control(ui, "Language", "", |ui| {
         let selected = (!app.settings.language.trim().is_empty()).then(|| crate::i18n::language_from_tag(&app.settings.language).unwrap_or("en"));
         let current = LANGUAGES.iter().find(|l| Some(l.code) == selected).map(|l| l.name).unwrap_or("System");
-        widgets::dropdown("lang").selected_text(tr(current)).show_ui(ui, |ui| {
+        let picker = widgets::dropdown("lang").selected_text(tr(current)).show_ui(ui, |ui| {
             if widgets::menu_item(ui, app.settings.language.trim().is_empty(), tr("System")).clicked() {
                 app.settings.language.clear();
                 crate::i18n::set_language("");
@@ -419,6 +420,7 @@ fn language(app: &mut CraftApp, ui: &mut Ui) {
                 }
             }
         });
+        widgets::named(picker.response, "Language");
     });
 }
 
@@ -776,9 +778,9 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                                 }
                             }
                             if !effort_levels.is_empty() {
-                                ui.label(RichText::new(tr("Effort:")).color(t.text_faint).size(theme::CAPTION));
+                                let label = ui.label(RichText::new(tr("Effort:")).color(t.text_faint).size(theme::CAPTION));
                                 let shown = effort.map_or("default", craft_anything_ai::Effort::as_str);
-                                widgets::dropdown(("effort", &b.name)).selected_text(shown).show_ui(ui, |ui| {
+                                let picker = widgets::dropdown(("effort", &b.name)).selected_text(shown).show_ui(ui, |ui| {
                                     // Claude always has a level; an OpenAI-style API is sent none until one is chosen.
                                     let unset = (effort_levels != craft_anything_ai::Effort::ALL).then_some(None);
                                     for e in unset.into_iter().chain(effort_levels.iter().map(|&e| Some(e))) {
@@ -788,6 +790,8 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                                         }
                                     }
                                 });
+                                // Named by the "Effort:" beside it (#2813).
+                                picker.response.labelled_by(label.id);
                             }
                         });
                     }
@@ -1457,12 +1461,13 @@ fn server_form_body(app: &mut CraftApp, ui: &mut Ui) {
 /// A number field; true when it changed.
 /// A number box drawn like the other controls: control height and font, and one width, so a
 /// column of them lines up.
-fn number<T: egui::emath::Numeric>(ui: &mut Ui, value: &mut T, range: std::ops::RangeInclusive<T>, prefix: &str, suffix: &str) -> bool {
+/// A number box named `name`, the title of the row it is in (#2813).
+fn number<T: egui::emath::Numeric>(ui: &mut Ui, name: &str, value: &mut T, range: std::ops::RangeInclusive<T>, prefix: &str, suffix: &str) -> bool {
     let h = widgets::control_height();
     ui.scope(|ui| {
         ui.style_mut().text_styles.insert(egui::TextStyle::Button, theme::medium(widgets::CONTROL_TEXT));
         ui.spacing_mut().interact_size = Vec2::new(NUMBER_W, h);
-        ui.add(egui::DragValue::new(value).range(range).prefix(prefix).suffix(suffix)).changed()
+        widgets::named(ui.add(egui::DragValue::new(value).range(range).prefix(prefix).suffix(suffix)), name).changed()
     })
     .inner
 }
@@ -1474,13 +1479,13 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
     let mut changed = false;
     let b = &mut app.settings.build;
     row(ui, "Good enough", "How alike a rebuild must look to the original before refining stops.", |ui| {
-        changed |= number(ui, &mut b.good_enough, 50.0..=100.0, "", " %");
+        changed |= number(ui, "Good enough", &mut b.good_enough, 50.0..=100.0, "", " %");
     });
     row(ui, "Refining rounds", "At most this many rounds of fixes after the first build.", |ui| {
-        changed |= number(ui, &mut b.max_rounds, 0..=20, "", "");
+        changed |= number(ui, "Refining rounds", &mut b.max_rounds, 0..=20, "", "");
     });
     row(ui, "Website pages", "Other pages of a website studied and compared besides the one you gave.", |ui| {
-        changed |= number(ui, &mut b.max_pages, 0..=craft_anything_ai::rebuild::kinds::website::MAX_ROUTES, "", "");
+        changed |= number(ui, "Website pages", &mut b.max_pages, 0..=craft_anything_ai::rebuild::kinds::website::MAX_ROUTES, "", "");
     });
     row(ui, "Match my pictures", "Apps and games: keep refining until they look this alike to your pictures. Off, the likeness is only reported.", |ui| {
         let mut on = b.picture_good_enough.is_some();
@@ -1489,7 +1494,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
             changed = true;
         }
         if let Some(v) = &mut b.picture_good_enough {
-            changed |= number(ui, v, 30.0..=100.0, "", " %");
+            changed |= number(ui, "Match my pictures", v, 30.0..=100.0, "", " %");
         }
     });
     row(
@@ -1501,7 +1506,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
         },
     );
     row(ui, "Builds at once", "How many projects may build at the same time. More wait their turn.", |ui| {
-        changed |= number(ui, &mut b.parallel, 1..=8, "", "");
+        changed |= number(ui, "Builds at once", &mut b.parallel, 1..=8, "", "");
     });
     ui.add_space(theme::space::SM);
     if let Some(bytes) = app.pinned_copy_bytes {
@@ -1516,13 +1521,13 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
         "Budget for a new project",
         "What a new game may spend on generated pictures and 3D models before you're asked. Each project keeps its own.",
         |ui| {
-            changed |= number(ui, &mut a.budget_usd, 0.0..=10_000.0, "$", "");
+            changed |= number(ui, "Budget for a new project", &mut a.budget_usd, 0.0..=10_000.0, "$", "");
         },
     );
     let table = craft_anything_engines::assets::Catalogue::built_in();
     one_control(ui, "Picture model", "What pictures and textures are made with.", |ui| {
         let current = table.image_model(a.image_model.as_deref()).or_else(|_| table.image_model(None)).map(|m| m.name.clone()).unwrap_or_default();
-        widgets::dropdown("image-model").selected_text(current).show_ui(ui, |ui| {
+        let picker = widgets::dropdown("image-model").selected_text(current).show_ui(ui, |ui| {
             for m in table.images() {
                 let cost = m.cost(craft_anything_engines::assets::Shape::Square);
                 let label = if cost > 0.0 {
@@ -1537,6 +1542,7 @@ fn builds(app: &mut CraftApp, ui: &mut Ui) {
                 }
             }
         });
+        widgets::named(picker.response, "Picture model");
     });
     if table.image_model(app.settings.assets.image_model.as_deref()).is_ok_and(|m| m.id == craft_anything_engines::assets::comfyui::ID) {
         changed |= comfy_rows(app, ui);

@@ -818,6 +818,12 @@ an installed app. When a reader takes literal values, anything that may add or r
 (spreads, computed keys, later writes) makes the result unknown, never the default; and check new
 readers on real, minified inputs, not only on the shapes the tests were written for.
 
+**A link that a screen reader heard as plain text.** The shared link widget was a clickable
+`Label`, so its role was text (#2813); egui's own `Link` fixed that only where labels can't be
+selected, because egui's text selection sets a selectable link's role back to text. Turn label
+selection off around a link, and check roles in the accessibility tree on a screen where text is
+selectable, not only on one where it isn't.
+
 **A naming scheme that clients can't accept.** Dotted tool ids (`web.page.capture`) were decided
 before checking that MCP clients and model APIs allow only `[A-Za-z0-9_-]` in tool names. Check
 external constraints (protocols, APIs, file systems) before fixing a public contract.
