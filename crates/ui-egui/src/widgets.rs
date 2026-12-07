@@ -280,15 +280,15 @@ pub fn named(resp: Response, name: &str) -> Response {
     resp
 }
 
-/// Name the resize handle of the panel `panel` (the id it was shown with); egui gives it none,
-/// so it was a nameless stop when tabbing (#2813). egui keeps the handle under the panel's id
-/// with `"__resize"`; only a handle that egui drew is named, never one made up here.
+/// Give the resize handle of the panel `panel` (the id it was shown with) the translated `name`;
+/// egui gives it none, so it was a nameless stop when tabbing (#2813). egui keeps the handle under
+/// the panel's id with `"__resize"`; only a handle that egui drew is named, never one made up here.
 pub fn name_resize_handle(ctx: &egui::Context, panel: &str, name: &str) {
     let id = egui::Id::new(panel).with("__resize");
     if ctx.read_response(id).is_some() {
         ctx.accesskit_node_builder(id, |b| {
             b.set_role(egui::accesskit::Role::Splitter);
-            b.set_label(tr(name));
+            b.set_label(name);
         });
     }
 }

@@ -120,9 +120,9 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
         .show_collapsible(ui, &mut open, |ui| crate::guard_ui(ui, "bottom", |ui| bottom(app, ui)));
     app.state.bottom_open = open;
     let ctx = ui.ctx().clone();
-    widgets::name_resize_handle(&ctx, "wb-rail", "Resize the list");
-    widgets::name_resize_handle(&ctx, "wb-right", "Resize the side panel");
-    widgets::name_resize_handle(&ctx, "wb-console", "Resize the console");
+    widgets::name_resize_handle(&ctx, "wb-rail", &tr("Resize the list"));
+    widgets::name_resize_handle(&ctx, "wb-right", &tr("Resize the side panel"));
+    widgets::name_resize_handle(&ctx, "wb-console", &tr("Resize the console"));
     if !app.state.bottom_open {
         egui::Panel::bottom("wb-bottom-closed").exact_size(30.0).frame(egui::Frame::new().fill(t.chrome).inner_margin(theme::pad::CHIP)).show(ui, |ui| {
             ui.horizontal(|ui| {
