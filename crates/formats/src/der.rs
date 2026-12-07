@@ -107,35 +107,82 @@ pub fn oid(content: &[u8]) -> String {
         return "invalid".into();
     }
     let mut parts: Vec<String> = Vec::new();
-    let mut v: u64 = 0;
+    // Accumulate each subidentifier as a decimal string so arcs beyond u64
+    // (e.g. 2.25.<UUID>) decode instead of being reported as "invalid".
+    let mut v: Vec<u8> = Vec::new(); // little-endian decimal digits; empty means zero
     let mut first = true;
     let mut arc_start = true;
+    // Helpers for big-decimal small operations (kept local to avoid a dependency).
+    fn digits_to_string(d: &[u8]) -> String {
+        if d.is_empty() {
+            return "0".into();
+        }
+        let s: String = d.iter().rev().map(|x| char::from(b'0' + x)).collect();
+        let t = s.trim_start_matches('0');
+        if t.is_empty() { "0".into() } else { t.into() }
+    }
+    fn less_than_small(d: &[u8], n: u64) -> bool {
+        let s = digits_to_string(d);
+        let tn = n.to_string();
+        if s.len() != tn.len() {
+            return s.len() < tn.len();
+        }
+        s < tn
+    }
+    fn sub_small(mut d: Vec<u8>, n: u64) -> Vec<u8> {
+        let mut nd = n;
+        let mut borrow = 0i64;
+        for digit in &mut d {
+            let sd = (nd % 10) as i64 + borrow;
+            nd /= 10;
+            let mut r = i64::from(*digit) - sd;
+            if r < 0 {
+                r += 10;
+                borrow = 1;
+            } else {
+                borrow = 0;
+            }
+            *digit = r as u8;
+        }
+        while d.len() > 1 && d.last() == Some(&0) {
+            d.pop();
+        }
+        d
+    }
     for &b in content {
         // DER subidentifiers use the shortest base-128 encoding.
         if arc_start && b == 0x80 {
             return "invalid".into();
         }
         arc_start = b & 0x80 == 0;
-        v = match v.checked_mul(128) {
-            Some(x) => x | u64::from(b & 0x7f),
-            None => return "invalid".into(),
-        };
+        // v = v * 128 + (b & 0x7f)
+        let add = u32::from(b & 0x7f);
+        let mut carry = add;
+        for d in v.iter_mut() {
+            let x = u32::from(*d) * 128 + carry;
+            *d = (x % 10) as u8;
+            carry = x / 10;
+        }
+        while carry > 0 {
+            v.push((carry % 10) as u8);
+            carry /= 10;
+        }
         if b & 0x80 == 0 {
             if first {
-                let (a, b2) = if v < 40 {
-                    (0, v)
-                } else if v < 80 {
-                    (1, v - 40)
+                let (a, b2_str) = if less_than_small(&v, 40) {
+                    (0u32, digits_to_string(&v))
+                } else if less_than_small(&v, 80) {
+                    (1u32, digits_to_string(&sub_small(v.clone(), 40)))
                 } else {
-                    (2, v - 80)
+                    (2u32, digits_to_string(&sub_small(v.clone(), 80)))
                 };
                 parts.push(a.to_string());
-                parts.push(b2.to_string());
+                parts.push(b2_str);
                 first = false;
             } else {
-                parts.push(v.to_string());
+                parts.push(digits_to_string(&v));
             }
-            v = 0;
+            v.clear();
         }
     }
     if !arc_start {
@@ -220,6 +267,110 @@ fn decoded_name_value(data: &[u8], value: &Tlv) -> String {
         let _ = write!(encoded, "{byte:02x}");
     }
     encoded
+}
+
+/// Compare two X.509 distinguished `Name` values (DER) by their canonical components,
+/// so an equivalent re-encoding (different string tag, case or spacing) compares equal.
+pub fn names_equal(a: &[u8], b: &[u8]) -> bool {
+    let (Some(ta), Some(tb)) = (read(a, 0), read(b, 0)) else {
+        return a == b;
+    };
+    if ta.tag != 0x30 || tb.tag != 0x30 {
+        return a == b;
+    }
+    let Some(mut ra) = parse_name(a, &ta) else {
+        return a == b;
+    };
+    let Some(mut rb) = parse_name(b, &tb) else {
+        return a == b;
+    };
+    if ra.len() != rb.len() {
+        return false;
+    }
+    for (left, right) in ra.iter_mut().zip(rb.iter_mut()) {
+        if left.len() != right.len() {
+            return false;
+        }
+        left.sort();
+        right.sort();
+        if left != right {
+            return false;
+        }
+    }
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct NameAttribute {
+    oid: Vec<u8>,
+    value: NameValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum NameValue {
+    Text(String),
+    Binary(u8, Vec<u8>),
+}
+
+fn parse_name(data: &[u8], name_tlv: &Tlv) -> Option<Vec<Vec<NameAttribute>>> {
+    let mut rdns = Vec::new();
+    for set in children(data, name_tlv) {
+        if set.tag != 0x31 {
+            return None;
+        }
+        let mut attrs = Vec::new();
+        for atv in children(data, &set) {
+            if atv.tag != 0x30 {
+                return None;
+            }
+            let kids = children(data, &atv);
+            let (Some(oid_tlv), Some(value_tlv)) = (kids.first(), kids.get(1)) else {
+                return None;
+            };
+            if oid_tlv.tag != 0x06 {
+                return None;
+            }
+            let oid = oid_tlv.bytes(data)?.to_vec();
+            let value = match string_value(value_tlv.tag, value_tlv.bytes(data)?) {
+                Some(text) => NameValue::Text(normalize_name_text(&text)),
+                None => NameValue::Binary(value_tlv.tag, value_tlv.bytes(data)?.to_vec()),
+            };
+            attrs.push(NameAttribute { oid, value });
+        }
+        rdns.push(attrs);
+    }
+    Some(rdns)
+}
+
+fn string_value(tag: u8, bytes: &[u8]) -> Option<String> {
+    match tag {
+        0x0c => std::str::from_utf8(bytes).ok().map(str::to_owned),
+        0x12 | 0x13 | 0x16 | 0x1a if bytes.is_ascii() => std::str::from_utf8(bytes).ok().map(str::to_owned),
+        0x14 => Some(bytes.iter().copied().map(char::from).collect()),
+        0x1e if bytes.len().is_multiple_of(2) => bytes.as_chunks::<2>().0.iter().map(|unit| char::from_u32(u32::from(u16::from_be_bytes(*unit)))).collect(),
+        0x1c if bytes.len().is_multiple_of(4) => bytes.as_chunks::<4>().0.iter().map(|unit| char::from_u32(u32::from_be_bytes(*unit))).collect(),
+        _ => None,
+    }
+}
+
+fn normalize_name_text(text: &str) -> String {
+    let mut out = String::new();
+    let mut previous_space = false;
+    for ch in text.trim().chars() {
+        if ch.is_whitespace() {
+            if !previous_space {
+                out.push(' ');
+            }
+            previous_space = true;
+        } else {
+            previous_space = false;
+            // Case folding for case-insensitive matching of DirectoryString values.
+            for lower in ch.to_lowercase() {
+                out.push(lower);
+            }
+        }
+    }
+    out
 }
 
 /// A distinguished name as `CN=…, O=…`.
@@ -784,5 +935,13 @@ mod tests {
         }
         assert!(read(&[0x30, 0x85, 1, 1, 1, 1, 1], 0).is_none());
         assert!(read(&[0x30, 0x84, 0xff, 0xff, 0xff, 0xff], 0).is_none());
+    }
+    #[test]
+    fn oid_decodes_arcs_above_u64() {
+        assert_eq!(oid(&[0x82, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x4f]), "2.18446744073709551615");
+        assert_eq!(
+            oid(&[0x69, 0x83, 0xf0, 0x9d, 0xa7, 0xeb, 0xcf, 0xde, 0xe0, 0xc7, 0xa1, 0xa7, 0xb2, 0xc0, 0x94, 0x8c, 0xc8, 0xf9, 0xd7, 0x76]),
+            "2.25.329800735698586629295641978511506172918"
+        );
     }
 }
