@@ -1591,7 +1591,11 @@ fn current_step(app: &CraftApp, ws: &Workspace) -> Option<(Step, bool)> {
     if ws.manifest.status == Status::Ready && !running {
         return Some((Step::Done, false));
     }
-    let last = app.state.feed.iter().rev().find_map(|i| if let FeedItem::Step { step, .. } = i { Some(*step) } else { None })?;
+    // Asking for a new conversation adds a line, and the build is still where it was.
+    let last = app.state.feed.iter().rev().find_map(|i| match i {
+        FeedItem::Step { step, .. } if !is_fresh_conversation_note(i) => Some(*step),
+        _ => None,
+    })?;
     // Before its first step, the last one in the feed is where the run before it ended.
     if running && last == Step::Done {
         return None;
@@ -3337,6 +3341,17 @@ mod tests {
             app.poll_run();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn asking_for_a_new_conversation_leaves_progress_where_the_build_stopped() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(d.path(), "Alpha", "A notes app", TargetRef::None).unwrap();
+        ws.set_status(Status::Checking, "Checking…").unwrap();
+        let mut app = app_with_runs(&rebuild::StandIns::new());
+        let note = craft_anything_engine::workspace::FRESH_CONVERSATION_NOTE;
+        app.state.feed = vec![FeedItem::Step { step: Step::Check, text: "Checking…".into() }, FeedItem::Step { step: Step::Build, text: note.into() }];
+        assert_eq!(current_step(&app, &ws), Some((Step::Check, false)));
     }
 
     /// #3096: a follow-up to a project whose last build was Ready shows the run that is going: its
